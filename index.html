@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FarmGuard AI</title>
+<link rel="manifest" href="/manifest.webmanifest" />
+<meta name="theme-color" content="#1f7a3d" />
+<link rel="icon" href="/icons/icon-192.png" />
+<style>
+  :root {
+    --green: #1f7a3d;
+    --green-dark: #14532d;
+    --bg: #f4f7f2;
+    --card: #ffffff;
+    --text: #1f2a24;
+    --muted: #6b7a70;
+    --danger: #b3261e;
+    --warn: #b8860b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    background: var(--green);
+    color: white;
+    padding: 20px 16px;
+    text-align: center;
+  }
+  header h1 { margin: 0; font-size: 1.4rem; }
+  header p { margin: 4px 0 0; opacity: 0.9; font-size: 0.9rem; }
+  main {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 16px;
+  }
+  .card {
+    background: var(--card);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+  label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
+  select, input[type="file"] {
+    width: 100%;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #d8dfd9;
+    margin-bottom: 12px;
+    font-size: 1rem;
+  }
+  button {
+    width: 100%;
+    padding: 12px;
+    border: none;
+    border-radius: 8px;
+    background: var(--green);
+    color: white;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.6; cursor: not-allowed; }
+  button:hover:not(:disabled) { background: var(--green-dark); }
+  #preview { max-width: 100%; border-radius: 8px; margin-bottom: 12px; display: none; }
+  .result { border-left: 4px solid var(--green); padding-left: 12px; margin-top: 12px; }
+  .result.medium { border-color: var(--warn); }
+  .result.high { border-color: var(--danger); }
+  .badge {
+    display: inline-block;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e5efe7;
+    color: var(--green-dark);
+  }
+  .badge.medium { background: #fbf1d8; color: var(--warn); }
+  .badge.high { background: #f8e0de; color: var(--danger); }
+  ul#history { list-style: none; padding: 0; margin: 0; }
+  ul#history li {
+    padding: 10px 0;
+    border-bottom: 1px solid #eef1ee;
+    font-size: 0.9rem;
+  }
+  ul#history li:last-child { border-bottom: none; }
+  .muted { color: var(--muted); font-size: 0.85rem; }
+  #status { margin-top: 10px; font-size: 0.9rem; }
+  #status.error { color: var(--danger); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🌾 FarmGuard AI</h1>
+  <p>AI-powered crop &amp; livestock health scanning</p>
+</header>
+
+<main>
+  <section class="card">
+    <label for="subject_type">What are you scanning?</label>
+    <select id="subject_type">
+      <option value="crop">Crop / Plant</option>
+      <option value="poultry">Poultry</option>
+      <option value="livestock">Livestock</option>
+      <option value="fish">Fish</option>
+    </select>
+
+    <label for="file">Upload a photo</label>
+    <input type="file" id="file" accept="image/png, image/jpeg, image/webp" />
+    <img id="preview" alt="Preview" />
+
+    <button id="scanBtn">Scan for Disease</button>
+    <div id="status"></div>
+
+    <div id="result" class="result" style="display:none;">
+      <p><span id="badge" class="badge">Low</span></p>
+      <p><strong id="diagnosis"></strong></p>
+      <p class="muted" id="confidence"></p>
+      <p id="recommendation"></p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0; font-size:1.1rem;">Recent Scans</h2>
+    <ul id="history"><li class="muted">Loading…</li></ul>
+  </section>
+</main>
+
+<script>
+const fileInput = document.getElementById('file');
+const preview = document.getElementById('preview');
+const scanBtn = document.getElementById('scanBtn');
+const statusEl = document.getElementById('status');
+const resultEl = document.getElementById('result');
+const badgeEl = document.getElementById('badge');
+const diagnosisEl = document.getElementById('diagnosis');
+const confidenceEl = document.getElementById('confidence');
+const recommendationEl = document.getElementById('recommendation');
+const historyEl = document.getElementById('history');
+
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files[0];
+  if (!file) { preview.style.display = 'none'; return; }
+  preview.src = URL.createObjectURL(file);
+  preview.style.display = 'block';
+});
+
+scanBtn.addEventListener('click', async () => {
+  const file = fileInput.files[0];
+  const subjectType = document.getElementById('subject_type').value;
+
+  if (!file) {
+    statusEl.textContent = 'Please choose a photo first.';
+    statusEl.className = 'error';
+    return;
+  }
+
+  statusEl.textContent = 'Analyzing…';
+  statusEl.className = '';
+  scanBtn.disabled = true;
+  resultEl.style.display = 'none';
+
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const res = await fetch(`/api/analyze?subject_type=${encodeURIComponent(subjectType)}`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Scan failed.');
+    }
+
+    const data = await res.json();
+    showResult(data);
+    statusEl.textContent = '';
+    loadHistory();
+  } catch (e) {
+    statusEl.textContent = e.message || 'Something went wrong.';
+    statusEl.className = 'error';
+  } finally {
+    scanBtn.disabled = false;
+  }
+});
+
+function showResult(data) {
+  resultEl.style.display = 'block';
+  resultEl.className = `result ${data.severity}`;
+  badgeEl.className = `badge ${data.severity}`;
+  badgeEl.textContent = data.severity;
+  diagnosisEl.textContent = data.diagnosis;
+  confidenceEl.textContent = `Confidence: ${Math.round(data.confidence * 100)}%`;
+  recommendationEl.textContent = data.recommendation;
+}
+
+async function loadHistory() {
+  try {
+    const res = await fetch('/api/reports?limit=10');
+    const reports = await res.json();
+    if (!reports.length) {
+      historyEl.innerHTML = '<li class="muted">No scans yet.</li>';
+      return;
+    }
+    historyEl.innerHTML = reports.map(r => `
+      <li>
+        <strong>${r.subject_type}</strong> — ${r.diagnosis}
+        <span class="badge ${r.severity}">${r.severity}</span>
+        <div class="muted">${new Date(r.created_at).toLocaleString()}</div>
+      </li>
+    `).join('');
+  } catch (e) {
+    historyEl.innerHTML = '<li class="muted">Could not load history.</li>';
+  }
+}
+
+loadHistory();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
